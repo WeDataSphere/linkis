@@ -27,6 +27,15 @@ object EntranceConfiguration {
   val ENTRANCE_LISTENER_BUS_EVENT_QUEUE_CAPACITY =
     CommonVars("wds.linkis.entrance.listenerBus.queue.capacity", new Integer(5000))
 
+  /**
+   * External entrance interceptors loaded reflectively at assembly time (e.g. webank-only
+   * extensions shipped as a separate jar on $LINKIS_EXTENDED_LIB). Comma-separated fully-qualified
+   * class names; empty by default so the built-in chain stays untouched. Aligned with
+   * wds.linkis.engine.connector.hooks loading style.
+   */
+  val EXTERNAL_INTERCEPTOR_CLASSES =
+    CommonVars("wds.linkis.entrance.interceptor.classes", "")
+
   val JOB_MAX_PERSIST_WAIT_TIME =
     CommonVars("wds.linkis.entrance.job.persist.wait.max", new TimeType("5m"))
 

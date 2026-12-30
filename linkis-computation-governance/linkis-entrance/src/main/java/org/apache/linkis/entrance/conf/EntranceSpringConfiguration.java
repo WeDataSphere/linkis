@@ -28,6 +28,10 @@ import org.apache.linkis.entrance.execute.impl.EntranceExecutorManagerImpl;
 import org.apache.linkis.entrance.interceptor.EntranceInterceptor;
 import org.apache.linkis.entrance.interceptor.OnceJobInterceptor;
 import org.apache.linkis.entrance.interceptor.impl.*;
+
+import org.apache.linkis.common.utils.Utils;
+
+import org.apache.commons.lang3.StringUtils;
 import org.apache.linkis.entrance.log.*;
 import org.apache.linkis.entrance.parser.CommonEntranceParser;
 import org.apache.linkis.entrance.persistence.*;
@@ -120,27 +124,71 @@ public class EntranceSpringConfiguration {
   @Bean
   @ConditionalOnMissingBean(name = {ServiceNameConsts.ENTRANCE_INTERCEPTOR})
   public EntranceInterceptor[] entranceInterceptors() {
-    return new EntranceInterceptor[] {
-      new OnceJobInterceptor(),
-      new CSEntranceInterceptor(),
-      new ShellDangerousGrammerInterceptor(),
-      new CompatibleInterceptor(),
-      new SparkCodeCheckInterceptor(),
-      new SQLCodeCheckInterceptor(),
-      new LabelCheckInterceptor(),
-      new ParserVarLabelInterceptor(),
-      new VarSubstitutionInterceptor(),
-      new AISQLTransformInterceptor(),
-      new SensitiveCheckInterceptor(),
-      new LogPathCreateInterceptor(),
-      new ScalaCodeInterceptor(),
-      new PythonCodeCheckInterceptor(),
-      new SQLLimitEntranceInterceptor(),
-      new CommentInterceptor(),
-      new UserCreatorIPCheckInterceptor(),
-      new TaskRetryInterceptor(),
-      new QueueSelectionInterceptor()
-    };
+    EntranceInterceptor[] builtInInterceptors =
+        new EntranceInterceptor[] {
+          new OnceJobInterceptor(),
+          new CSEntranceInterceptor(),
+          new ShellDangerousGrammerInterceptor(),
+          new CompatibleInterceptor(),
+          new SparkCodeCheckInterceptor(),
+          new SQLCodeCheckInterceptor(),
+          new LabelCheckInterceptor(),
+          new ParserVarLabelInterceptor(),
+          new VarSubstitutionInterceptor(),
+          new AISQLTransformInterceptor(),
+          new SensitiveCheckInterceptor(),
+          new LogPathCreateInterceptor(),
+          new ScalaCodeInterceptor(),
+          new PythonCodeCheckInterceptor(),
+          new SQLLimitEntranceInterceptor(),
+          new CommentInterceptor(),
+          new UserCreatorIPCheckInterceptor(),
+          new TaskRetryInterceptor(),
+          new QueueSelectionInterceptor()
+        };
+    // Reflectively load external interceptors (e.g. webank-only extensions in a separate jar on
+    // $LINKIS_EXTENDED_LIB), aligned with EngineConnHook's config-driven loading style:
+    // wds.linkis.entrance.interceptor.classes = comma-separated fully-qualified class names.
+    EntranceInterceptor[] externalInterceptors = loadExternalInterceptors();
+    EntranceInterceptor[] all =
+        new EntranceInterceptor[builtInInterceptors.length + externalInterceptors.length];
+    System.arraycopy(builtInInterceptors, 0, all, 0, builtInInterceptors.length);
+    System.arraycopy(
+        externalInterceptors, 0, all, builtInInterceptors.length, externalInterceptors.length);
+    return all;
+  }
+
+  /**
+   * Load external EntranceInterceptor implementations by config. Missing class / instantiation
+   * failure / wrong type are warned and skipped, so the built-in chain is never broken by a bad
+   * extension entry.
+   */
+  private EntranceInterceptor[] loadExternalInterceptors() {
+    String classes = EntranceConfiguration.EXTERNAL_INTERCEPTOR_CLASSES().getValue();
+    if (StringUtils.isBlank(classes)) {
+      return new EntranceInterceptor[0];
+    }
+    java.util.List<EntranceInterceptor> interceptors = new java.util.ArrayList<>();
+    for (String className : classes.split(",")) {
+      String trimmed = className.trim();
+      if (StringUtils.isBlank(trimmed)) {
+        continue;
+      }
+      try {
+        Object instance = Utils.getClassInstance(trimmed);
+        if (instance instanceof EntranceInterceptor) {
+          logger.info("Loaded external entrance interceptor: {}", trimmed);
+          interceptors.add((EntranceInterceptor) instance);
+        } else {
+          logger.warn(
+              "Class {} is not an instance of EntranceInterceptor, skipped.", trimmed);
+        }
+      } catch (Throwable t) {
+        logger.warn(
+            "Failed to load external entrance interceptor: {}, skipped.", trimmed, t);
+      }
+    }
+    return interceptors.toArray(new EntranceInterceptor[0]);
   }
 
   @Bean
